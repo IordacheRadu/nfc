@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NFC dashboard</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  input, button { font-size: 1rem; padding: .5rem; margin: .25rem 0; width: 100%; box-sizing: border-box; }
+  .big { font-size: 3rem; font-weight: bold; }
+  li { margin: .4rem 0; }
+</style>
+</head>
+<body>
+<h1>NFC dashboard</h1>
+
+<form id="login">
+  <label>Email <input id="email" type="email" required autocomplete="username"></label>
+  <label>Parolă <input id="pass" type="password" required autocomplete="current-password"></label>
+  <button>Intră</button>
+  <p id="err" role="alert"></p>
+</form>
+
+<main id="app" hidden>
+  <p>Scanări totale:</p>
+  <p class="big" id="count">–</p>
+  <h2>Locații trimise</h2>
+  <ul id="list"></ul>
+  <button id="logout">Ieșire</button>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script>
+  const db = supabase.createClient(NFC_CONFIG.url, NFC_CONFIG.anonKey);
+  const $ = (id) => document.getElementById(id);
+
+  async function load() {
+    const [scans, locs] = await Promise.all([
+      db.from('events').select('*', { count: 'exact', head: true }).eq('kind', 'scan'),
+      db.from('events').select('*').eq('kind', 'location').order('created_at', { ascending: false }).limit(200),
+    ]);
+    if (scans.error || locs.error) return ($('count').textContent = 'eroare');
+    $('count').textContent = scans.count;
+    $('list').replaceChildren(...locs.data.map((e) => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = `https://www.google.com/maps?q=${e.lat},${e.lng}`;
+      a.target = '_blank';
+      a.textContent = `${new Date(e.created_at).toLocaleString('ro-RO')} — ±${Math.round(e.accuracy)} m`;
+      li.append(a);
+      return li;
+    }));
+  }
+
+  db.auth.onAuthStateChange((_event, session) => {
+    $('login').hidden = !!session;
+    $('app').hidden = !session;
+    if (session) load();
+  });
+
+  $('login').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const { error } = await db.auth.signInWithPassword({ email: $('email').value, password: $('pass').value });
+    $('err').textContent = error ? error.message : '';
+  };
+  $('logout').onclick = () => db.auth.signOut();
+
+  setInterval(() => !$('app').hidden && load(), 10000);
+</script>
+</body>
+</html>

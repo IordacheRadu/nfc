@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salut!</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 28rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+  button { font-size: 1.1rem; padding: .8rem 1.2rem; border-radius: .6rem; border: 0; background: #2563eb; color: #fff; width: 100%; }
+  button:disabled { opacity: .5; }
+</style>
+</head>
+<body>
+<h1>Salut! 👋</h1>
+<p>Ai scanat tag-ul. Dacă vrei, poți trimite locația ta proprietarului tag-ului. E opțional.</p>
+<button id="share">Trimite locația</button>
+<p id="msg" role="status"></p>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script>
+  const db = supabase.createClient(NFC_CONFIG.url, NFC_CONFIG.anonKey);
+  const msg = document.getElementById('msg');
+  const btn = document.getElementById('share');
+
+  // shortcut: fiecare încărcare a paginii (inclusiv refresh) contează ca scanare; pentru unicitate folosește UID/counter-ul din tag
+  db.from('events').insert({ kind: 'scan' }).then(({ error }) => error && console.error(error));
+
+  btn.onclick = () => {
+    btn.disabled = true;
+    msg.textContent = 'Se cere locația…';
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const { latitude: lat, longitude: lng, accuracy } = p.coords;
+      const { error } = await db.from('events').insert({ kind: 'location', lat, lng, accuracy });
+      msg.textContent = error ? 'Eroare la trimitere: ' + error.message : 'Mulțumesc! Locația a fost trimisă.';
+    }, (e) => {
+      msg.textContent = 'Locația nu a fost trimisă (' + e.message + ').';
+      btn.disabled = false;
+    }, { enableHighAccuracy: true, timeout: 15000 });
+  };
+</script>
+</body>
+</html>
