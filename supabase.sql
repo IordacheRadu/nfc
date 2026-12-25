@@ -11,6 +11,10 @@ create table events (
 
 alter table events enable row level security;
 
+-- Proiectele Supabase noi nu mai dau drepturi automat pe tabele noi; RLS de mai jos filtrează în continuare.
+grant insert on events to anon;
+grant select on events to authenticated;
+
 -- Pagina din tag poate doar să scrie, nu să citească.
 create policy "anon insert" on events for insert to anon with check (true);
 
