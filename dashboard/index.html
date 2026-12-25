@@ -4,59 +4,153 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NFC dashboard</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-  input, button { font-size: 1rem; padding: .5rem; margin: .25rem 0; width: 100%; box-sizing: border-box; }
-  .big { font-size: 3rem; font-weight: bold; }
-  li { margin: .4rem 0; }
+  :root { --bg: #f6f7fb; --card: #fff; --text: #111827; --muted: #6b7280; --accent: #4f46e5; --border: #e5e7eb; --sel: #eef2ff; --danger: #dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f17; --card: #151b26; --text: #e5e7eb; --muted: #9ca3af; --accent: #818cf8; --border: #263041; --sel: #1e1b4b; --danger: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+  .wrap { max-width: 64rem; margin: 0 auto; padding: 1rem; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  h1 { font-size: 1.5rem; margin: .5rem 0; }
+  h2 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 1rem; padding: 1rem; }
+  input, button { font: inherit; padding: .6rem .85rem; border-radius: .7rem; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--danger); }
+  .muted { color: var(--muted); font-size: .9rem; }
+  #login { max-width: 22rem; margin: 4rem auto; display: grid; gap: .6rem; }
+  .add { display: flex; gap: .5rem; margin: 1rem 0; }
+  .add input { flex: 1; min-width: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .8rem; }
+  .tag { cursor: pointer; transition: border-color .15s, background .15s; }
+  .tag.sel { border-color: var(--accent); background: var(--sel); }
+  .tag h3 { margin: 0 0 .3rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .stats { display: flex; gap: 1.5rem; margin: .4rem 0; }
+  .stats b { font-size: 1.8rem; display: block; line-height: 1.1; }
+  .url { font-family: ui-monospace, monospace; font-size: .75rem; overflow-wrap: anywhere; color: var(--muted); margin-top: .4rem; }
+  .actions { display: flex; gap: .4rem; margin-top: .7rem; flex-wrap: wrap; }
+  .actions button { padding: .3rem .65rem; font-size: .85rem; }
+  .empty { grid-column: 1 / -1; text-align: center; }
+  #map { height: 24rem; border-radius: 1rem; border: 1px solid var(--border); }
+  #list { padding-left: 1.2rem; }
+  #list li { margin: .3rem 0; }
+  a { color: var(--accent); }
 </style>
 </head>
 <body>
-<h1>NFC dashboard</h1>
 
-<form id="login">
-  <label>Email <input id="email" type="email" required autocomplete="username"></label>
-  <label>Parolă <input id="pass" type="password" required autocomplete="current-password"></label>
-  <button>Intră</button>
-  <p id="err" role="alert"></p>
+<form id="login" class="card" hidden>
+  <h1>NFC dashboard</h1>
+  <input id="email" type="email" placeholder="Email" aria-label="Email" required autocomplete="username">
+  <input id="pass" type="password" placeholder="Parolă" aria-label="Parolă" required autocomplete="current-password">
+  <button class="primary">Intră</button>
+  <p id="err" class="muted" role="alert"></p>
 </form>
 
-<main id="app" hidden>
-  <p>Scanări totale:</p>
-  <p class="big" id="count">–</p>
-  <h2>Locații trimise</h2>
+<div id="app" class="wrap" hidden>
+  <header>
+    <h1>Tag-urile mele</h1>
+    <button id="logout" type="button">Ieșire</button>
+  </header>
+
+  <form id="add" class="add">
+    <input id="newName" placeholder="Nume tag nou (ex: Ușa de la birou)" aria-label="Nume tag nou" required maxlength="60">
+    <button class="primary">Adaugă</button>
+  </form>
+
+  <div id="tags" class="grid"></div>
+
+  <h2 id="locTitle">Locații</h2>
+  <p class="muted">Apasă pe un tag ca să vezi doar locațiile lui. Apasă din nou ca să le vezi pe toate.</p>
+  <div id="map"></div>
   <ul id="list"></ul>
-  <button id="logout">Ieșire</button>
-</main>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="../config.js"></script>
 <script>
   const db = supabase.createClient(NFC_CONFIG.url, NFC_CONFIG.anonKey);
   const $ = (id) => document.getElementById(id);
+  const fmt = (d) => new Date(d).toLocaleString('ro-RO');
+  const tagUrl = (id) => new URL('../tag/?t=' + id, location.href).href;
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const btn = (text, fn, cls = '') => el('button', { type: 'button', className: cls, textContent: text, onclick: (e) => { e.stopPropagation(); fn(e.currentTarget); } });
 
-  async function load() {
-    const [scans, locs] = await Promise.all([
-      db.from('events').select('*', { count: 'exact', head: true }).eq('kind', 'scan'),
-      db.from('events').select('*').eq('kind', 'location').order('created_at', { ascending: false }).limit(200),
+  let tags = [], locs = [], selected = null, map, layer;
+
+  async function load(fit = false) {
+    // shortcut: doar ultimele 1000 de locații (limita implicită Supabase); counter-ele din tag_stats sunt exacte
+    const [t, l] = await Promise.all([
+      db.from('tag_stats').select('*').order('created_at'),
+      db.from('events').select('tag_id,lat,lng,accuracy,created_at').eq('kind', 'location').not('tag_id', 'is', null)
+        .order('created_at', { ascending: false }).limit(1000),
     ]);
-    if (scans.error || locs.error) return ($('count').textContent = 'eroare');
-    $('count').textContent = scans.count;
-    $('list').replaceChildren(...locs.data.map((e) => {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = `https://www.google.com/maps?q=${e.lat},${e.lng}`;
-      a.target = '_blank';
-      a.textContent = `${new Date(e.created_at).toLocaleString('ro-RO')} — ±${Math.round(e.accuracy)} m`;
-      li.append(a);
-      return li;
-    }));
+    if (t.error || l.error) return alert((t.error || l.error).message);
+    tags = t.data;
+    locs = l.data;
+    render(fit);
+  }
+
+  const nameOf = (id) => tags.find((t) => t.id === id)?.name ?? '?';
+
+  function render(fit) {
+    $('tags').replaceChildren(...(tags.length ? tags.map(tagCard) : [el('p', { className: 'muted empty', textContent: 'Niciun tag încă. Adaugă unul mai sus.' })]));
+
+    const shown = selected ? locs.filter((l) => l.tag_id === selected) : locs;
+    $('locTitle').textContent = selected ? `Locații: ${nameOf(selected)}` : 'Locații: toate tag-urile';
+
+    layer.clearLayers();
+    const pts = shown.map((l) => {
+      L.marker([l.lat, l.lng]).bindPopup(el('div', { textContent: `${nameOf(l.tag_id)} · ${fmt(l.created_at)}` })).addTo(layer);
+      return [l.lat, l.lng];
+    });
+    if (fit && pts.length) map.fitBounds(pts, { maxZoom: 15, padding: [30, 30] });
+
+    $('list').replaceChildren(...shown.map((l) => el('li', {},
+      el('a', { href: `https://www.google.com/maps?q=${l.lat},${l.lng}`, target: '_blank', rel: 'noopener',
+                textContent: `${nameOf(l.tag_id)}: ${fmt(l.created_at)} (±${Math.round(l.accuracy)} m)` }))));
+  }
+
+  function tagCard(t) {
+    return el('div', { className: 'card tag' + (t.id === selected ? ' sel' : ''), onclick: () => { selected = selected === t.id ? null : t.id; render(true); } },
+      el('h3', { textContent: t.name }),
+      el('div', { className: 'stats' },
+        el('span', {}, el('b', { textContent: t.scans }), 'scanări'),
+        el('span', {}, el('b', { textContent: t.locations }), 'locații')),
+      el('div', { className: 'muted', textContent: t.last_scan ? 'Ultima scanare: ' + fmt(t.last_scan) : 'Nescanat încă' }),
+      el('div', { className: 'url', textContent: tagUrl(t.id) }),
+      el('div', { className: 'actions' },
+        btn('Copiază URL', (b) => navigator.clipboard.writeText(tagUrl(t.id)).then(() => (b.textContent = 'Copiat ✓'))),
+        btn('Redenumește', async () => {
+          const name = prompt('Nume nou', t.name)?.trim();
+          if (!name) return;
+          const { error } = await db.from('tags').update({ name }).eq('id', t.id);
+          error ? alert(error.message) : load();
+        }),
+        btn('Șterge', async () => {
+          if (!confirm(`Ștergi „${t.name}” și toate scanările lui?`)) return;
+          const { error } = await db.from('tags').delete().eq('id', t.id);
+          if (error) return alert(error.message);
+          if (selected === t.id) selected = null;
+          load(true);
+        }, 'danger')));
   }
 
   db.auth.onAuthStateChange((_event, session) => {
     $('login').hidden = !!session;
     $('app').hidden = !session;
-    if (session) load();
+    if (!session) return;
+    if (!map) {
+      map = L.map('map').setView([45.9, 24.97], 6);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+      layer = L.layerGroup().addTo(map);
+    }
+    load(true);
   });
 
   $('login').onsubmit = async (ev) => {
@@ -66,7 +160,17 @@
   };
   $('logout').onclick = () => db.auth.signOut();
 
-  setInterval(() => !$('app').hidden && load(), 10000);
+  $('add').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const name = $('newName').value.trim();
+    if (!name) return;
+    const { error } = await db.from('tags').insert({ name });
+    if (error) return alert(error.message);
+    $('newName').value = '';
+    load();
+  };
+
+  setInterval(() => !$('app').hidden && load(), 15000);
 </script>
 </body>
 </html>

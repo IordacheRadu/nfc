@@ -5,34 +5,54 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Salut!</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 28rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
-  button { font-size: 1.1rem; padding: .8rem 1.2rem; border-radius: .6rem; border: 0; background: #2563eb; color: #fff; width: 100%; }
+  :root { --bg1: #e0e7ff; --bg2: #fce7f3; --card: #ffffffd9; --text: #111827; --muted: #4b5563; --accent: #4f46e5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg1: #1e1b4b; --bg2: #3b0764; --card: #111827d9; --text: #f3f4f6; --muted: #9ca3af; --accent: #818cf8; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem;
+         font-family: system-ui, sans-serif; line-height: 1.5; color: var(--text);
+         background: linear-gradient(135deg, var(--bg1), var(--bg2)); }
+  .card { width: 100%; max-width: 26rem; background: var(--card); backdrop-filter: blur(10px);
+          border-radius: 1.5rem; padding: 2rem 1.5rem; text-align: center; box-shadow: 0 20px 50px #0002; }
+  .icon { font-size: 3.5rem; }
+  h1 { margin: .5rem 0; }
+  p { color: var(--muted); }
+  button { font: inherit; font-size: 1.1rem; font-weight: 600; width: 100%; padding: .9rem; margin-top: .5rem;
+           border: 0; border-radius: 1rem; background: var(--accent); color: #fff; cursor: pointer; }
   button:disabled { opacity: .5; }
+  #msg { min-height: 1.5em; font-weight: 500; color: var(--text); }
 </style>
 </head>
 <body>
-<h1>Salut! 👋</h1>
-<p>Ai scanat tag-ul. Dacă vrei, poți trimite locația ta proprietarului tag-ului. E opțional.</p>
-<button id="share">Trimite locația</button>
-<p id="msg" role="status"></p>
+<main class="card">
+  <div class="icon">📍</div>
+  <h1>Salut!</h1>
+  <p>Ai scanat tag-ul. Dacă vrei, poți trimite locația ta proprietarului tag-ului. E complet opțional.</p>
+  <button id="share">Trimite locația</button>
+  <p id="msg" role="status"></p>
+</main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script>
   const db = supabase.createClient(NFC_CONFIG.url, NFC_CONFIG.anonKey);
+  const tagId = new URLSearchParams(location.search).get('t');
   const msg = document.getElementById('msg');
   const btn = document.getElementById('share');
 
-  // shortcut: fiecare încărcare a paginii (inclusiv refresh) contează ca scanare; pentru unicitate folosește UID/counter-ul din tag
-  db.from('events').insert({ kind: 'scan' }).then(({ error }) => error && console.error(error));
+  // shortcut: fiecare încărcare a paginii (inclusiv refresh) contează ca scanare
+  db.from('events').insert({ kind: 'scan', tag_id: tagId }).then(({ error }) => error && console.error(error));
 
   btn.onclick = () => {
     btn.disabled = true;
     msg.textContent = 'Se cere locația…';
     navigator.geolocation.getCurrentPosition(async (p) => {
       const { latitude: lat, longitude: lng, accuracy } = p.coords;
-      const { error } = await db.from('events').insert({ kind: 'location', lat, lng, accuracy });
-      msg.textContent = error ? 'Eroare la trimitere: ' + error.message : 'Mulțumesc! Locația a fost trimisă.';
+      const { error } = await db.from('events').insert({ kind: 'location', tag_id: tagId, lat, lng, accuracy });
+      msg.textContent = error ? 'Eroare la trimitere: ' + error.message : 'Mulțumesc! Locația a fost trimisă ✓';
+      if (!error) btn.hidden = true;
+      else btn.disabled = false;
     }, (e) => {
       msg.textContent = 'Locația nu a fost trimisă (' + e.message + ').';
       btn.disabled = false;
