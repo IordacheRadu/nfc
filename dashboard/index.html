@@ -11,6 +11,7 @@
     :root { --bg: #0b0f17; --card: #151b26; --text: #e5e7eb; --muted: #9ca3af; --accent: #818cf8; --border: #263041; --sel: #1e1b4b; --danger: #f87171; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; } /* altfel display:grid de pe #login îl ține vizibil */
   body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
   .wrap { max-width: 64rem; margin: 0 auto; padding: 1rem; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
